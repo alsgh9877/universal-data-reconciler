@@ -29,7 +29,7 @@ PYTHONPATH=src python3 -m universal_reconciler left.xlsx right.sqlite \
   --output out/reconcile_report.xlsx
 ```
 
-## Performance (v0.2.1)
+## Performance (v0.2.1+)
 
 Earlier measurements reused (not re-run for this release). Windows, Python 3.12.0, synthetic data.
 

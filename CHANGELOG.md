@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.2] - 2026-12-10
+
+### Fixed
+- 지원 Python 버전을 실제 동작 범위인 **3.12 이상**으로 바로잡았습니다. `ExcelExportResult`가 `pathlib.Path`를 상속하는 방식은 3.11에서 동작하지 않아 0.2.1 CI의 3.11 작업이 실패했습니다. CI 대상도 3.12·3.13으로 바꿨습니다. 코드 동작은 0.2.1과 같습니다.
+
 ## [0.2.1] - 2026-12-10
 
 첫 공개 릴리스입니다.
@@ -9,4 +14,4 @@
 
 ### Added
 - `bench/bench_fuzzy.py` 합성 데이터 재현 벤치마크
-- GitHub Actions CI (Ubuntu·Windows × Python 3.11·3.12)
+- GitHub Actions CI
