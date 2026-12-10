@@ -1,0 +1,83 @@
+{
+  "spec_version": "1.1.0",
+  "module_id": "universal_data_reconciler",
+  "title": "Universal Data Reconciler — Toolbox UI & Unified Dashboard v2 연결 계약",
+  "execution_modes": [
+    {
+      "mode": "cli_json_bridge",
+      "description": "별도 서버 없이 CLI(`python -m universal_reconciler`)로 JSON/HTML/Excel 별도 결과 파일 생성",
+      "server_required": false
+    },
+    {
+      "mode": "in_process_mount",
+      "description": "Toolbox `toolbox_api.py` 또는 Personal AI OS 로컬 스크립트에서 `UniversalReconciler` 및 `ToolboxAuditAdapter.to_toolbox_envelope` 직접 호출",
+      "server_required": false
+    },
+    {
+      "mode": "static_offline_viewer",
+      "description": "`ui/reconciler_ui.html`을 로컬 브라우저에서 열어 CSV/JSON 비교 및 Python 엔진 JSON 리포트 오프라인 검토",
+      "server_required": false
+    }
+  ],
+  "security_invariants": {
+    "read_only_inputs": true,
+    "originals_modified": false,
+    "separate_output_file_required": true,
+    "formula_injection_neutralization": true,
+    "sqlite_readonly_uri_mode_ro": true,
+    "sqlite_select_only": true,
+    "no_external_network_calls": true,
+    "no_paid_apis": true,
+    "no_new_server": true
+  },
+  "toolbox_endpoint_contract": {
+    "path": "/api/toolbox/ext/reconcile",
+    "method": "POST",
+    "request_fields": {
+      "left_file": "string (.xlsx/.csv/.json/.jsonl/.sqlite)",
+      "right_file": "string (.xlsx/.csv/.json/.jsonl/.sqlite)",
+      "mode": "reconcile | before_after",
+      "key_fields": "string[]",
+      "compare_fields": "string[] | null",
+      "left_mapping": "object",
+      "right_mapping": "object",
+      "fuzzy_key_fields": "string[]",
+      "fuzzy_confirm_threshold": "number (default 0.92)",
+      "fuzzy_candidate_threshold": "number (default 0.78)",
+      "group_by_fields": "string[]",
+      "sum_fields": "string[]",
+      "export_format": "json | html | xlsx",
+      "output_file": "string (별도 출력 경로 필수)"
+    },
+    "response_envelope_fields": [
+      "ok",
+      "module_id",
+      "action",
+      "status",
+      "generated_at",
+      "data",
+      "error",
+      "reused_components"
+    ]
+  },
+  "unified_dashboard_v2_card_contract": {
+    "schema_version": "unified_dashboard.reconciler_card.v1",
+    "card_id": "universal_data_reconciler_status",
+    "page": "WORKSPACE",
+    "badge_enum": ["ok", "fail", "stale", "unknown"],
+    "required_fields": [
+      "schema_version",
+      "card_id",
+      "page",
+      "title",
+      "read_only",
+      "originals_modified",
+      "generated_at_kst",
+      "badge",
+      "match_rate_pct",
+      "headline",
+      "subline",
+      "metrics"
+    ]
+  }
+}

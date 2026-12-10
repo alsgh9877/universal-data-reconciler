@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "universal-data-reconciler"
+version = "0.2.1"
+description = "Read-only Universal Data Reconciler for Excel, CSV, JSON, and SQLite with composite/fuzzy matching, unit conversion, before/after diffing, and non-destructive patch previews"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+dependencies = ["openpyxl>=3.1"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

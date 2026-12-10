@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Universal Data Reconciler — 오프라인 대조 뷰어</title>
+<style>
+  :root { --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; --accent:#1d4ed8; --ok:#15803d; --warn:#b45309; --err:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+  header { background:#0f172a; color:#fff; padding:16px 24px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
+  header h1 { margin:0; font-size:19px; }
+  header .sub { font-size:12px; color:#cbd5e1; margin-top:2px; }
+  main { max-width:1320px; margin:20px auto; padding:0 16px 40px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; }
+  .grid-4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:16px; }
+  label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-bottom:4px; }
+  input[type="text"], input[type="number"], input[type="search"], select, input[type="file"] {
+    width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; background:#fff;
+  }
+  .btn-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  button { padding:8px 14px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; cursor:pointer; font-size:13px; font-weight:600; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; }
+  .kpi .k-label { font-size:12px; color:var(--muted); }
+  .kpi .k-val { font-size:24px; font-weight:700; margin-top:4px; }
+  .kpi.ok .k-val { color:var(--ok); }
+  .kpi.warn .k-val { color:var(--warn); }
+  .kpi.err .k-val { color:var(--err); }
+  .toolbar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
+  .toolbar > * { flex:1 1 180px; }
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border:1px solid var(--border); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#f1f5f9; font-weight:600; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; background:#e2e8f0; }
+  .badge.cand { background:#fef3c7; color:#92400e; }
+  .badge.err { background:#fee2e2; color:#991b1b; }
+  .badge.ok { background:#dcfce7; color:#166534; }
+  dialog { max-width:780px; width:92%; border:1px solid #cbd5e1; border-radius:12px; padding:16px; }
+  pre { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; overflow:auto; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Universal Data Reconciler</h1>
+    <div class="sub">읽기 전용 · 별도 서버 없음 · 원본 자동 수정 금지 · 수정 후보는 별도 파일로만 출력</div>
+  </div>
+  <div class="btn-row" style="margin-top:0">
+    <button id="btnSample">합성 샘플 불러오기</button>
+    <button id="btnExportJson">JSON 내보내기</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="grid-2">
+      <div>
+        <label>데이터셋 A (CSV / JSON) 또는 Python 엔진 JSON 리포트</label>
+        <input id="fileLeft" type="file" accept=".csv,.json,.jsonl">
+      </div>
+      <div>
+        <label>데이터셋 B (CSV / JSON)</label>
+        <input id="fileRight" type="file" accept=".csv,.json,.jsonl">
+      </div>
+    </div>
+    <div class="grid-4" style="margin-top:12px;margin-bottom:0">
+      <div>
+        <label>기본키 / 복합키 (쉼표 구분)</label>
+        <input id="keyFields" type="text" value="date,merchant">
+      </div>
+      <div>
+        <label>비교 열 (비우면 키 외 전체)</label>
+        <input id="compareFields" type="text" value="amount,memo">
+      </div>
+      <div>
+        <label>수치 절대 허용 오차</label>
+        <input id="absTol" type="number" step="any" value="10">
+      </div>
+      <div>
+        <label>비교 모드</label>
+        <select id="modeSelect">
+          <option value="reconcile">A/B 대조 (reconcile)</option>
+          <option value="before_after">변경 전후 (before_after)</option>
+        </select>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="primary" id="btnRun">브라우저 내 즉시 대조 실행</button>
+      <span id="statusText" style="font-size:12px;color:var(--muted);align-self:center;">합성 샘플을 불러오거나 파일을 선택하세요.</span>
+    </div>
+  </section>
+
+  <section class="grid-4">
+    <div class="kpi ok"><div class="k-label">일치율 (Match Rate)</div><div class="k-val" id="kpiRate">-</div></div>
+    <div class="kpi err"><div class="k-label">불일치 합계</div><div class="k-val" id="kpiDisc">-</div></div>
+    <div class="kpi warn"><div class="k-label">누락 (좌 / 우)</div><div class="k-val" id="kpiMiss">-</div></div>
+    <div class="kpi warn"><div class="k-label">중복 (좌 / 우) · M:N</div><div class="k-val" id="kpiDup">-</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="toolbar">
+      <input id="searchInput" type="search" placeholder="키, 필드, 원문 위치, 판단 근거 검색...">
+      <select id="typeFilter"><option value="">전체 불일치 유형</option></select>
+      <select id="statusFilter">
+        <option value="">전체 매칭 상태</option>
+        <option value="exact_confirmed">확정 (Exact)</option>
+        <option value="fuzzy_confirmed">유사 확정</option>
+        <option value="fuzzy_candidate">유사 후보</option>
+        <option value="ambiguous">중복 / M:N 모호성</option>
+        <option value="unmatched">누락 / 추가 / 삭제</option>
+        <option value="aggregate">그룹 합계</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table id="resultTable">
+        <thead>
+          <tr><th>유형</th><th>상태</th><th>키</th><th>필드</th><th>좌측 값</th><th>우측 값</th><th>원문 위치 (좌 / 우)</th><th>판단 근거</th><th>원문</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<dialog id="rawDialog">
+  <h3 style="margin-top:0">원문 레코드 및 위치 근거</h3>
+  <pre id="rawContent"></pre>
+  <button onclick="document.getElementById('rawDialog').close()">닫기</button>
+</dialog>
+
+<script>
+let CURRENT_REPORT = null;
+let LEFT_ROWS = [];
+let RIGHT_ROWS = [];
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function parseCsv(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (!lines.length) return [];
+  const headers = lines[0].split(',').map(s => s.trim());
+  return lines.slice(1).map((line, idx) => {
+    const vals = line.split(',');
+    const obj = {};
+    headers.forEach((h, i) => obj[h] = (vals[i] ?? '').trim());
+    obj.__row = idx + 2;
+    return obj;
+  });
+}
+
+async function loadFile(file) {
+  const text = await file.text();
+  if (file.name.endsWith('.json')) {
+    const parsed = JSON.parse(text);
+    if (parsed && parsed.discrepancies && parsed.summary) return { isReport: true, report: parsed };
+    const arr = Array.isArray(parsed) ? parsed : (Object.values(parsed).find(Array.isArray) || []);
+    return { isReport: false, rows: arr };
+  }
+  return { isReport: false, rows: parseCsv(text) };
+}
+
+function runBrowserReconcile(leftRows, rightRows, keys, compareFields, absTol, mode) {
+  const mkKey = r => keys.map(k => String(r[k] ?? '').trim().toLowerCase()).join('|');
+  const lMap = new Map();
+  const rMap = new Map();
+  leftRows.forEach((r, i) => {
+    const k = mkKey(r);
+    if (!lMap.has(k)) lMap.set(k, []);
+    lMap.get(k).push({ r, loc: `left:row=${r.__row || i + 1}` });
+  });
+  rightRows.forEach((r, i) => {
+    const k = mkKey(r);
+    if (!rMap.has(k)) rMap.set(k, []);
+    rMap.get(k).push({ r, loc: `right:row=${r.__row || i + 1}` });
+  });
+  const discs = [];
+  let unchanged = 0, lDup = 0, rDup = 0, m2n = 0, missR = 0, missL = 0;
+
+  for (const [k, lList] of lMap.entries()) {
+    if (lList.length > 1) lDup += lList.length - 1;
+    const rList = rMap.get(k);
+    const kObj = Object.fromEntries(keys.map(kf => [kf, lList[0].r[kf]]));
+    if (!rList) {
+      missR++;
+      discs.push({
+        discrepancy_type: mode === 'before_after' ? 'REMOVED' : 'MISSING_IN_RIGHT',
+        match_status: 'unmatched', key: kObj, field_name: '-',
+        left_value: JSON.stringify(lList[0].r), right_value: null,
+        left_location: { pointer: lList[0].loc }, right_location: null,
+        rationale: '우측 데이터셋에 대응 키가 없습니다.', raw_left_row: lList[0].r
+      });
+      continue;
+    }
+    if (lList.length > 1 && rList.length > 1) {
+      m2n++;
+      discs.push({
+        discrepancy_type: 'AMBIGUOUS_MANY_TO_MANY', match_status: 'ambiguous', key: kObj, field_name: '-',
+        left_value: `${lList.length} rows`, right_value: `${rList.length} rows`,
+        left_location: { pointer: lList[0].loc }, right_location: { pointer: rList[0].loc },
+        rationale: `다대다(M:N) 매칭 모호성 (${lList.length} vs ${rList.length})`,
+        raw_left_row: lList[0].r, raw_right_row: rList[0].r
+      });
+      continue;
+    }
+    const fields = compareFields.length ? compareFields : [...new Set([...Object.keys(lList[0].r), ...Object.keys(rList[0].r)])].filter(f => !keys.includes(f) && f !== '__row');
+    let rowDiff = false;
+    for (const f of fields) {
+      const lv = lList[0].r[f], rv = rList[0].r[f];
+      const nl = Number(lv), nr = Number(rv);
+      if (lv !== '' && rv !== '' && !Number.isNaN(nl) && !Number.isNaN(nr)) {
+        if (Math.abs(nr - nl) > absTol) {
+          rowDiff = true;
+          discs.push({
+            discrepancy_type: mode === 'before_after' ? 'MODIFIED' : 'NUMERIC_MISMATCH',
+            match_status: 'exact_confirmed', key: kObj, field_name: f, left_value: lv, right_value: rv,
+            left_location: { pointer: `${lList[0].loc}(${f})` }, right_location: { pointer: `${rList[0].loc}(${f})` },
+            rationale: `수치 불일치 (차이 ${nr - nl}, 허용오차 ${absTol})`,
+            raw_left_row: lList[0].r, raw_right_row: rList[0].r
+          });
+        }
+      } else if (String(lv ?? '') !== String(rv ?? '')) {
+        rowDiff = true;
+        discs.push({
+          discrepancy_type: mode === 'before_after' ? 'MODIFIED' : 'STRING_MISMATCH',
+          match_status: 'exact_confirmed', key: kObj, field_name: f, left_value: lv, right_value: rv,
+          left_location: { pointer: `${lList[0].loc}(${f})` }, right_location: { pointer: `${rList[0].loc}(${f})` },
+          rationale: `값 불일치 (${lv} vs ${rv})`,
+          raw_left_row: lList[0].r, raw_right_row: rList[0].r
+        });
+      }
+    }
+    if (!rowDiff) unchanged++;
+  }
+  for (const [k, rList] of rMap.entries()) {
+    if (rList.length > 1) rDup += rList.length - 1;
+    if (!lMap.has(k)) {
+      missL++;
+      const kObj = Object.fromEntries(keys.map(kf => [kf, rList[0].r[kf]]));
+      discs.push({
+        discrepancy_type: mode === 'before_after' ? 'ADDED' : 'MISSING_IN_LEFT',
+        match_status: 'unmatched', key: kObj, field_name: '-',
+        left_value: null, right_value: JSON.stringify(rList[0].r),
+        left_location: null, right_location: { pointer: rList[0].loc },
+        rationale: '좌측 데이터셋에 대응 키가 없습니다.', raw_right_row: rList[0].r
+      });
+    }
+  }
+  const unionSize = Math.max(1, new Set([...lMap.keys(), ...rMap.keys()]).size);
+  return {
+    schema_version: '1.1.0', mode, read_only: true, originals_modified: false,
+    summary: {
+      left_rows: leftRows.length, right_rows: rightRows.length, unchanged_rows: unchanged,
+      match_rate_pct: Number(((unchanged / unionSize) * 100).toFixed(2)),
+      missing_in_left: missL, missing_in_right: missR,
+      left_duplicates: lDup, right_duplicates: rDup, ambiguous_m2n_keys: m2n,
+      total_discrepancies: discs.length
+    },
+    discrepancies: discs
+  };
+}
+
+function renderReport(rep) {
+  CURRENT_REPORT = rep;
+  const s = rep.summary;
+  document.getElementById('kpiRate').textContent = `${s.match_rate_pct ?? 0}%`;
+  document.getElementById('kpiDisc').textContent = s.total_discrepancies ?? 0;
+  document.getElementById('kpiMiss').textContent = `${s.missing_in_left ?? 0} / ${s.missing_in_right ?? 0}`;
+  document.getElementById('kpiDup').textContent = `${s.left_duplicates ?? 0} / ${s.right_duplicates ?? 0} · ${s.ambiguous_m2n_keys ?? 0}`;
+
+  const tf = document.getElementById('typeFilter');
+  tf.innerHTML = '<option value="">전체 불일치 유형</option>';
+  [...new Set((rep.discrepancies || []).map(d => d.discrepancy_type))].sort().forEach(t => {
+    const o = document.createElement('option'); o.value = t; o.textContent = t; tf.appendChild(o);
+  });
+  drawTable();
+}
+
+function drawTable() {
+  if (!CURRENT_REPORT) return;
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const tf = document.getElementById('typeFilter').value;
+  const sf = document.getElementById('statusFilter').value;
+  const tb = document.querySelector('#resultTable tbody');
+  tb.innerHTML = '';
+  (CURRENT_REPORT.discrepancies || []).forEach((d, idx) => {
+    if (tf && d.discrepancy_type !== tf) return;
+    if (sf && d.match_status !== sf) return;
+    if (q && !JSON.stringify(d).toLowerCase().includes(q)) return;
+    const cls = d.match_status === 'fuzzy_candidate' ? 'cand' : (d.match_status === 'ambiguous' ? 'err' : '');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><span class="badge ${cls}">${esc(d.discrepancy_type)}</span></td>`
+      + `<td>${esc(d.match_status)}</td>`
+      + `<td>${esc(JSON.stringify(d.key))}</td>`
+      + `<td>${esc(d.field_name || '-')}</td>`
+      + `<td>${esc(d.left_value)}</td>`
+      + `<td>${esc(d.right_value)}</td>`
+      + `<td>${esc((d.left_location||{}).pointer || '-')} / ${esc((d.right_location||{}).pointer || '-')}</td>`
+      + `<td>${esc(d.rationale)}</td>`
+      + `<td><button onclick="openRaw(${idx})">원문</button></td>`;
+    tb.appendChild(tr);
+  });
+}
+
+window.openRaw = function(idx) {
+  const d = CURRENT_REPORT.discrepancies[idx];
+  document.getElementById('rawContent').textContent = JSON.stringify({
+    left_location: d.left_location, right_location: d.right_location,
+    raw_left_row: d.raw_left_row, raw_right_row: d.raw_right_row
+  }, null, 2);
+  document.getElementById('rawDialog').showModal();
+};
+
+document.getElementById('fileLeft').addEventListener('change', async e => {
+  if (!e.target.files[0]) return;
+  const res = await loadFile(e.target.files[0]);
+  if (res.isReport) {
+    renderReport(res.report);
+    document.getElementById('statusText').textContent = 'Python 엔진 JSON 리포트를 불러왔습니다.';
+  } else {
+    LEFT_ROWS = res.rows;
+    document.getElementById('statusText').textContent = `좌측 ${LEFT_ROWS.length}행 로드 완료`;
+  }
+});
+
+document.getElementById('fileRight').addEventListener('change', async e => {
+  if (!e.target.files[0]) return;
+  const res = await loadFile(e.target.files[0]);
+  RIGHT_ROWS = res.rows || [];
+  document.getElementById('statusText').textContent = `우측 ${RIGHT_ROWS.length}행 로드 완료`;
+});
+
+document.getElementById('btnRun').addEventListener('click', () => {
+  const keys = document.getElementById('keyFields').value.split(',').map(s => s.trim()).filter(Boolean);
+  const cmp = document.getElementById('compareFields').value.split(',').map(s => s.trim()).filter(Boolean);
+  const tol = Number(document.getElementById('absTol').value || 0);
+  const mode = document.getElementById('modeSelect').value;
+  const rep = runBrowserReconcile(LEFT_ROWS, RIGHT_ROWS, keys, cmp, tol, mode);
+  renderReport(rep);
+});
+
+document.getElementById('btnSample').addEventListener('click', () => {
+  LEFT_ROWS = [
+    { date: '2026-12-01', merchant: '샘플카페', amount: 5500, memo: '커피' },
+    { date: '2026-12-02', merchant: '샘플서점', amount: 25000, memo: '도서' },
+    { date: '2026-12-03', merchant: '샘플마트', amount: 12000, memo: '식료품' },
+    { date: '2026-12-03', merchant: '샘플마트', amount: 12000, memo: '중복행' }
+  ];
+  RIGHT_ROWS = [
+    { date: '2026-12-01', merchant: '샘플카페', amount: 5505, memo: '커피' },
+    { date: '2026-12-02', merchant: '샘플서점', amount: 26500, memo: '도서(할인누락)' },
+    { date: '2026-12-03', merchant: '샘플마트', amount: 12000, memo: '식료품' },
+    { date: '2026-12-03', merchant: '샘플마트', amount: 12000, memo: '중복행' },
+    { date: '2026-12-04', merchant: '샘플약국', amount: 8000, memo: '신규' }
+  ];
+  document.getElementById('btnRun').click();
+  document.getElementById('statusText').textContent = '합성 샘플(PII 없음) 대조 완료';
+});
+
+document.getElementById('btnExportJson').addEventListener('click', () => {
+  if (!CURRENT_REPORT) return;
+  const blob = new Blob([JSON.stringify(CURRENT_REPORT, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'reconcile_report.json';
+  a.click();
+});
+
+['searchInput', 'typeFilter', 'statusFilter'].forEach(id => {
+  document.getElementById(id).addEventListener(id === 'searchInput' ? 'input' : 'change', drawTable);
+});
+</script>
+</body>
+</html>
